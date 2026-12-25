@@ -1,0 +1,263 @@
+import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Quotient.Basic
+import Mathlib.Algebra.Module.Projective
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Set.Card
+
+/-!
+# Images in a two-step filtration and replacement of supported vectors
+
+The intermediate spaces need not be finite dimensional. In particular `finrank`
+alone would be unsafe as the definition of a rank bound. Section 3 uses two
+filtered maps. The subquotient relation and the degree-zero edge image must
+be supplied by the homology argument. The lemmas below prove the rank
+calculation and Section 1's basis exchange.
+-/
+
+noncomputable section
+namespace Betti
+
+open Module Submodule
+
+variable {K X Y Z V : Type*} [Field K]
+  [AddCommGroup X] [Module K X] [AddCommGroup Y] [Module K Y]
+  [AddCommGroup Z] [Module K Z] [AddCommGroup V] [Module K V]
+  {r s : ℕ}
+
+/-- Genuine finite-dimensional rank bound, also for a subspace of an
+infinite-dimensional vector space. -/
+def DimBound (S : Submodule K X) (r : ℕ) : Prop :=
+  FiniteDimensional K S ∧ finrank K S ≤ r
+
+namespace DimBound
+
+theorem mono {S T : Submodule K X} (h : DimBound T r) (hle : S ≤ T) :
+    DimBound S r := by
+  letI := h.1
+  exact ⟨Submodule.finiteDimensional_of_le hle, (finrank_mono hle).trans h.2⟩
+
+theorem weaken {S : Submodule K X} (h : DimBound S r) (hle : r ≤ s) :
+    DimBound S s :=
+  ⟨h.1, h.2.trans hle⟩
+
+theorem map {S : Submodule K X} (h : DimBound S r) (f : X →ₗ[K] Y) :
+    DimBound (S.map f) r := by
+  letI := h.1
+  exact ⟨inferInstance, (Submodule.finrank_map_le f S).trans h.2⟩
+
+theorem sup {S T : Submodule K X} (h : DimBound S r) (k : DimBound T s) :
+    DimBound (S ⊔ T) (r + s) := by
+  letI := h.1
+  letI := k.1
+  exact ⟨inferInstance, (S.finrank_add_le_finrank_add_finrank T).trans (Nat.add_le_add h.2 k.2)⟩
+
+theorem range_of_domain [FiniteDimensional K X] (f : X →ₗ[K] Y) :
+    DimBound (LinearMap.range f) (finrank K X) :=
+  ⟨inferInstance, f.finrank_range_le⟩
+
+/-- A finite direct sum of maps costs at most the sum of the image bounds.
+The same proof allows restriction to a subspace of the source. -/
+theorem blocks {ι : Type*} [Fintype ι] {A B : ι → Type*}
+    [∀ i, AddCommGroup (A i)] [∀ i, Module K (A i)]
+    [∀ i, AddCommGroup (B i)] [∀ i, Module K (B i)]
+    {f : ∀ i, A i →ₗ[K] B i} (hf : ∀ i, DimBound (LinearMap.range (f i)) r)
+    {p : X →ₗ[K] (∀ i, B i)}
+    (hp : ∀ x i, p x i ∈ LinearMap.range (f i)) :
+    DimBound (LinearMap.range p) (Fintype.card ι * r) := by
+  letI : ∀ i, FiniteDimensional K (LinearMap.range (f i)) := fun i => (hf i).1
+  let j : (∀ i, LinearMap.range (f i)) →ₗ[K] (∀ i, B i) :=
+    { toFun := fun z i => z i
+      map_add' := fun _ _ => rfl
+      map_smul' := fun _ _ => rfl }
+  have hsum : finrank K (∀ i, LinearMap.range (f i)) ≤ Fintype.card ι * r := by
+    rw [Module.finrank_pi_fintype]
+    simpa using (Finset.sum_le_sum (s := Finset.univ)
+      (fun i _ => (hf i).2) : (∑ i, finrank K (LinearMap.range (f i))) ≤ ∑ _i : ι, r)
+  apply ((range_of_domain j).weaken hsum).mono
+  rintro _ ⟨x, rfl⟩
+  exact ⟨fun i => ⟨p x i, hp x i⟩, rfl⟩
+
+/-- Restriction to the kernel of one map controls the remaining rank loss.
+The linear section is taken only on the range. -/
+theorem split (a : X →ₗ[K] Y) (b : X →ₗ[K] Z)
+    (ha : DimBound (LinearMap.range a) r)
+    (hb : DimBound ((LinearMap.ker a).map b) s) :
+    DimBound (LinearMap.range b) (r + s) := by
+  letI := ha.1
+  obtain ⟨j, hj⟩ := a.rangeRestrict.exists_rightInverse_of_surjective a.range_rangeRestrict
+  have h₁ := (range_of_domain (b.comp j)).weaken ha.2
+  apply (h₁.sup hb).mono
+  rintro _ ⟨x, rfl⟩
+  let y := a.rangeRestrict x
+  have hy : a (j y) = a x := congrArg Subtype.val (LinearMap.congr_fun hj y)
+  refine Submodule.mem_sup.mpr ⟨b (j y), ⟨y, rfl⟩, b (x - j y), ?_, ?_⟩
+  · exact ⟨x - j y, by change a (x - j y) = 0; rw [map_sub, hy, sub_self], rfl⟩
+  · rw [map_sub, add_sub_cancel]
+
+end DimBound
+
+/-- A map induced by restriction to subspaces followed by quotient maps.
+Surjectivity of the target projection is unnecessary for the rank estimate. -/
+def SubquotientMap (a : X →ₗ[K] Y) (b : Z →ₗ[K] V) : Prop :=
+  ∃ (S : Submodule K X) (T : Submodule K Y)
+    (ha : ∀ x : S, a x ∈ T) (p : S →ₗ[K] Z) (q : T →ₗ[K] V),
+    Function.Surjective p ∧ ∀ x, b (p x) = q ⟨a x, ha x⟩
+
+theorem SubquotientMap.bound {a : X →ₗ[K] Y} {b : Z →ₗ[K] V}
+    (h : SubquotientMap a b) (ha : DimBound (LinearMap.range a) r) :
+    DimBound (LinearMap.range b) r := by
+  obtain ⟨S, T, hST, p, q, hp, hcomm⟩ := h
+  obtain ⟨e, he⟩ := q.exists_extend
+  apply (ha.map e).mono
+  rintro _ ⟨z, rfl⟩
+  obtain ⟨x, rfl⟩ := hp z
+  refine ⟨a x, ⟨x, rfl⟩, ?_⟩
+  exact (LinearMap.congr_fun he ⟨a x, hST x⟩).trans (hcomm x).symm
+
+/-- The two filtration drops in degree two. Here `F` is filtration one of
+the middle space, `G` is filtration zero of the final space, `h` maps into
+ambient homology, `U` is generated by the small balls, and `W` is the
+supported parent subspace. -/
+theorem twoStageCover (f : X →ₗ[K] Y) (g : Y →ₗ[K] Z) (h : Z →ₗ[K] V)
+    (F : Submodule K Y) (G : Submodule K Z) (W U : Submodule K V)
+    (hW : W ≤ LinearMap.range (h.comp (g.comp f))) (hG : G.map h ≤ U)
+    (hf : DimBound (LinearMap.range (F.mkQ.comp f)) r)
+    (hg : DimBound (LinearMap.range (G.mkQ.comp (g.comp F.subtype))) s) :
+    DimBound (W.map U.mkQ) (r + s) := by
+  let a := F.mkQ.comp f
+  let b := U.mkQ.comp (h.comp (g.comp f))
+  let q := G.mapQ U h (Submodule.map_le_iff_le_comap.mp hG)
+  have hb : DimBound ((LinearMap.ker a).map b) s := by
+    apply (hg.map q).mono
+    rintro _ ⟨x, hx, rfl⟩
+    have hx' : f x ∈ F := by
+      rw [← F.ker_mkQ]
+      exact hx
+    exact ⟨G.mkQ (g (f x)), ⟨⟨f x, hx'⟩, rfl⟩, rfl⟩
+  apply (DimBound.split a b hf hb).mono
+  rw [show b = U.mkQ.comp (h.comp (g.comp f)) from rfl, LinearMap.range_comp]
+  exact Submodule.map_mono hW
+
+/-- The two ranks may be measured before passing to the associated
+graded spaces. This form accepts the first-page maps from the two covers. -/
+theorem twoStageCoverOfPages {A B C D : Type*}
+    [AddCommGroup A] [Module K A] [AddCommGroup B] [Module K B]
+    [AddCommGroup C] [Module K C] [AddCommGroup D] [Module K D]
+    (f : X →ₗ[K] Y) (g : Y →ₗ[K] Z) (h : Z →ₗ[K] V)
+    (F : Submodule K Y) (G : Submodule K Z) (W U : Submodule K V)
+    (hW : W ≤ LinearMap.range (h.comp (g.comp f))) (hG : G.map h ≤ U)
+    (a : A →ₗ[K] B) (b : C →ₗ[K] D)
+    (ha : SubquotientMap a (F.mkQ.comp f))
+    (hb : SubquotientMap b (G.mkQ.comp (g.comp F.subtype)))
+    (ra : DimBound (LinearMap.range a) r) (rb : DimBound (LinearMap.range b) s) :
+    DimBound (W.map U.mkQ) (r + s) :=
+  twoStageCover f g h F G W U hW hG (ha.bound ra) (hb.bound rb)
+
+section Exchange
+variable {ι : Type*} [Fintype ι]
+
+/-- Reindex a basis containing the frozen vectors so those vectors keep
+their original labels. -/
+private theorem keepFrozen (b : Basis ι K V) (L : Set ι) (B : Set V)
+    (bB : Basis B K V) (hbB : ∀ x : B, bB x = x) (hL : b '' L ⊆ B) :
+    ∃ c : Basis ι K V, (∀ i ∈ L, c i = b i) ∧ Set.range c = B := by
+  classical
+  letI : Fintype B := Fintype.ofEquiv ι (b.indexEquiv bB)
+  have hcard : Fintype.card ι = B.toFinset.card := by
+    rw [Set.toFinset_card]
+    exact Fintype.card_congr (b.indexEquiv bB)
+  have hmap : Set.MapsTo b L (B.toFinset : Set V) := by
+    rw [Set.coe_toFinset]
+    exact fun i hi => hL ⟨i, hi, rfl⟩
+  obtain ⟨g, hg⟩ := hmap.exists_equiv_extend_of_card_eq hcard b.injective.injOn
+  let e : ι ≃ B := g.trans (Equiv.setCongr (Set.coe_toFinset B))
+  let c := bB.reindex e.symm
+  have hc : ∀ i, c i = e i := by
+    intro i
+    rw [show c = bB.reindex e.symm from rfl, Basis.reindex_apply, Equiv.symm_symm]
+    exact hbB _
+  refine ⟨c, fun i hi => (hc i).trans (hg i hi), ?_⟩
+  apply Set.Subset.antisymm
+  · rintro _ ⟨i, rfl⟩
+    rw [hc]
+    exact (e i).property
+  · intro x hx
+    refine ⟨e.symm ⟨x, hx⟩, ?_⟩
+    rw [hc, Equiv.apply_symm_apply]
+
+/-- Exchange a group of basis vectors in a parent subspace for vectors from
+a prescribed set. In the application `S` is the *union* of the child spaces.
+The unchanged labels keep their exact vectors. Each exceptional label uses
+one of the old vectors in the parent. -/
+theorem exchangeSupported (b : Basis ι K V) (A : Set ι) (W : Submodule K V) (S : Set V)
+    (hA : ∀ i ∈ A, b i ∈ W)
+    (hW : DimBound (W.map (span K S).mkQ) r) :
+    ∃ (c : Basis ι K V) (R : Set ι), R ⊆ A ∧ R.ncard ≤ r ∧
+      (∀ i ∉ A, c i = b i) ∧ (∀ i ∈ A \ R, c i ∈ S) ∧ (∀ i ∈ R, c i ∈ b '' A) := by
+  classical
+  let L := b '' Aᶜ
+  have hL : LinearIndepOn K id L :=
+    b.linearIndependent.linearIndepOn_id.mono (Set.image_subset_range _ _)
+  have hLT : L ⊆ L ∪ S := Set.subset_union_left
+  let T := hL.extend hLT
+  have hT : LinearIndepOn K id T := hL.linearIndepOn_extend hLT
+  have hLT' : L ⊆ T := hL.subset_extend hLT
+  have hTS : T ⊆ L ∪ S := hL.extend_subset hLT
+  have hspan : span K S ≤ span K T := by
+    rw [show span K T = span K (L ∪ S) from hL.span_extend_eq_span hLT]
+    exact span_mono Set.subset_union_right
+  have hTB : T ⊆ T ∪ b '' A := Set.subset_union_left
+  have htop : ⊤ ≤ span K (T ∪ b '' A) := by
+    rw [← b.span_eq]
+    apply span_mono
+    rintro _ ⟨i, rfl⟩
+    by_cases hi : i ∈ A
+    · exact Or.inr ⟨i, hi, rfl⟩
+    · exact Or.inl (hLT' ⟨i, hi, rfl⟩)
+  let B := hT.extend hTB
+  have hTB' : T ⊆ B := hT.subset_extend hTB
+  have hBT : B ⊆ T ∪ b '' A := hT.extend_subset hTB
+  obtain ⟨c, hc, hcB⟩ := keepFrozen b Aᶜ B (Basis.extendLe hT hTB htop)
+    (Basis.extendLe_apply_self hT hTB htop) (hLT'.trans hTB')
+  let R := {i | c i ∉ T}
+  have hR : R ⊆ A := by
+    intro i hi
+    by_contra hn
+    exact hi (hLT' ⟨i, hn, (hc i hn).symm⟩)
+  have hOld : ∀ i ∈ R, c i ∈ b '' A := by
+    intro i hi
+    exact (hBT (hcB ▸ Set.mem_range_self i)).resolve_left hi
+  refine ⟨c, R, hR, ?_, hc, ?_, hOld⟩
+  · have hd : Disjoint (c '' R) T := by
+      apply Set.disjoint_left.mpr
+      rintro _ ⟨i, hi, rfl⟩ h
+      exact hi h
+    have hi : LinearIndepOn K id (c '' R ∪ T) := by
+      apply c.linearIndependent.linearIndepOn_id.mono
+      exact Set.union_subset (Set.image_subset_range _ _) (hcB.symm ▸ hTB')
+    have hd' : Disjoint (span K (c '' R)) (span K T) :=
+      ((linearIndepOn_id_union_iff hd).mp hi).2.2
+    let v : R → V := fun i => c i.val
+    have hv : LinearIndependent K v := c.linearIndependent.comp _ Subtype.val_injective
+    have hd'' : Disjoint (span K (Set.range v)) (LinearMap.ker (span K S).mkQ) := by
+      rw [Submodule.ker_mkQ]
+      apply hd'.mono _ hspan
+      apply span_mono
+      rintro _ ⟨i, rfl⟩
+      exact ⟨i, i.property, rfl⟩
+    have hle : span K (Set.range ((span K S).mkQ ∘ v)) ≤ W.map (span K S).mkQ := by
+      apply Submodule.span_le.mpr
+      rintro _ ⟨i, rfl⟩
+      obtain ⟨j, hj, he⟩ := hOld i i.property
+      exact ⟨b j, hA j hj, congrArg (span K S).mkQ he⟩
+    have hdim := (hW.mono hle).2
+    rw [finrank_span_eq_card (hv.map hd'')] at hdim
+    rwa [← Nat.card_coe_set_eq, Nat.card_eq_fintype_card]
+  · rintro i ⟨hi, hn⟩
+    have ht : c i ∈ T := not_not.mp hn
+    apply (hTS ht).resolve_left
+    rintro ⟨j, hj, he⟩
+    exact hj (c.injective ((hc j hj).trans he) ▸ hi)
+
+end Exchange
+end Betti

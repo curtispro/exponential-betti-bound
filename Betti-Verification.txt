@@ -1,0 +1,82 @@
+Second Betti number under nonnegative curvature
+Lean verification     24 December 2026
+
+Target      Betti.theoremA
+Explicit    Betti.exponential_b2
+Smooth      Betti.smooth_b2
+Result      dim_K H_2(M;K) <= exp(10^14 n), finite over every field K
+
+Curvature is expressed by the Euclidean lower triangle comparison printed
+below. The proof starts with this standard comparison form. The classical
+implication from the smooth sectional curvature tensor is external.
+H_2 is mathlib singular homology. No dimension bound or finite basis
+appears among the inputs.
+
+Run from the Betti project after fetching the pinned dependencies.
+    LEAN_NUM_THREADS=3 bash check.sh
+
+The following output includes the build, statements, axiom report, and
+kernel replay. Repeated generated equation lemmas are counted once.
+The two executable recursion helpers are absent during kernel replay.
+
+Lean (version 4.24.0, x86_64-unknown-linux-gnu, commit 797c613eb9b6d4ec95db23e3e00af9ac6657f24b, Release)
+Build completed successfully (3069 jobs).
+def Betti.TriangleComparison.{u_2} : (M : Type u_2) → [MetricSpace M] → Prop :=
+fun M [MetricSpace M] =>
+  ∀ (p x y z : M),
+    ∀ t ∈ Set.Icc 0 1,
+      Betti.AtFraction p x z t → (1 - t) * dist y p ^ 2 + t * dist x y ^ 2 - t * (1 - t) * dist x p ^ 2 ≤ dist z y ^ 2
+def Betti.AtFraction.{u_1} : {M : Type u_1} → [MetricSpace M] → M → M → M → ℝ → Prop :=
+fun {M} [MetricSpace M] p x z t => dist z p = t * dist x p ∧ dist z x = (1 - t) * dist x p
+@[reducible] def Betti.H₂.{u} : (K : Type u) → [inst : Field K] → (M : Type u) → [TopologicalSpace M] → ModuleCat K :=
+fun K [Field K] M [TopologicalSpace M] => (Betti.H₂functor K).obj (TopCat.of M)
+@[reducible] def Betti.H₂functor.{u} : (K : Type u) → [inst : Field K] → CategoryTheory.Functor TopCat (ModuleCat K) :=
+fun K [Field K] => (AlgebraicTopology.singularHomologyFunctor (ModuleCat K) 2).obj (ModuleCat.of K K)
+Betti.theoremA.{u} :
+  ∃ C,
+    1 < C ∧
+      ∀ (n : ℕ) (K : Type u) [inst : Field K] (M : Type u) [inst_1 : MetricSpace M] [CompactSpace M] [ConnectedSpace M]
+        [inst_4 : ChartedSpace (Betti.Tangent n) M] [inst_5 : IsManifold (modelWithCornersSelf ℝ (Betti.Tangent n)) 1 M]
+        [inst_6 : Bundle.RiemannianBundle fun x => TangentSpace (modelWithCornersSelf ℝ (Betti.Tangent n)) x]
+        [IsContinuousRiemannianBundle (Betti.Tangent n) fun x =>
+            TangentSpace (modelWithCornersSelf ℝ (Betti.Tangent n)) x]
+        [IsRiemannianManifold (modelWithCornersSelf ℝ (Betti.Tangent n)) M],
+        Betti.TriangleComparison M → FiniteDimensional K ↑(Betti.H₂ K M) ∧ ↑(Module.finrank K ↑(Betti.H₂ K M)) ≤ C ^ n
+Betti.exponential_b2.{u} (K : Type u) [Field K] {n : ℕ} {M : Type u} [MetricSpace M] [CompactSpace M] [ConnectedSpace M]
+  [ChartedSpace (Betti.Tangent n) M] [IsManifold (modelWithCornersSelf ℝ (Betti.Tangent n)) 1 M]
+  [Bundle.RiemannianBundle fun x => TangentSpace (modelWithCornersSelf ℝ (Betti.Tangent n)) x]
+  [IsContinuousRiemannianBundle (Betti.Tangent n) fun x => TangentSpace (modelWithCornersSelf ℝ (Betti.Tangent n)) x]
+  [IsRiemannianManifold (modelWithCornersSelf ℝ (Betti.Tangent n)) M] (curvature : Betti.TriangleComparison M) :
+  FiniteDimensional K ↑(Betti.H₂ K M) ∧ ↑(Module.finrank K ↑(Betti.H₂ K M)) ≤ Real.exp (10 ^ 14) ^ n
+Betti.smooth_b2.{u} (K : Type u) [Field K] {n : ℕ} {M : Type u} [MetricSpace M] [CompactSpace M] [ConnectedSpace M]
+  [ChartedSpace (Betti.Tangent n) M] [IsManifold (modelWithCornersSelf ℝ (Betti.Tangent n)) (↑⊤) M]
+  [Bundle.RiemannianBundle fun x => TangentSpace (modelWithCornersSelf ℝ (Betti.Tangent n)) x]
+  [smooth :
+    IsContMDiffRiemannianBundle (modelWithCornersSelf ℝ (Betti.Tangent n)) (↑⊤) (Betti.Tangent n) fun x =>
+      TangentSpace (modelWithCornersSelf ℝ (Betti.Tangent n)) x]
+  [IsRiemannianManifold (modelWithCornersSelf ℝ (Betti.Tangent n)) M]
+  (curvature :
+    ∀ (p x y z : M),
+      ∀ t ∈ Set.Icc 0 1,
+        dist z p = t * dist x p →
+          dist z x = (1 - t) * dist x p →
+            (1 - t) * dist y p ^ 2 + t * dist x y ^ 2 - t * (1 - t) * dist x p ^ 2 ≤ dist z y ^ 2) :
+  FiniteDimensional K ↑(Betti.H₂ K M) ∧ ↑(Module.finrank K ↑(Betti.H₂ K M)) ≤ Real.exp (10 ^ 14) ^ n
+'Betti.theoremA' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.exponential_b2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.smooth_b2' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.bound_of_hinges' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.Cech.smallChains' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.Cech.openCover' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.shortCover_of_segments' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.liftedBallGeometry_of_cover' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.gauss' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.Gauss.probe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.Tree.obstruction' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Betti.Flat.example_b2' depends on axioms: [propext, Classical.choice, Quot.sound]
+Compiler recursion helper excluded by Lean replay: Betti.Mixed.mean._unsafe_rec
+Compiler recursion helper excluded by Lean replay: Betti.Subdiv.refineN._unsafe_rec
+Loaded 104 project modules with 2501 distinct declarations.
+Distinct theorem declarations: 1778. Duplicate theorem entries with identical types and values: 7.
+Theorems checked without the 2 compiler recursion helpers: 1778 of 1778.
+Lean kernel replay passed for Betti.theoremA.
